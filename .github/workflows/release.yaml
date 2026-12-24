@@ -170,10 +170,23 @@ jobs:
           echo "No signing certificate configured: ad-hoc signing only"
           exit 0
         fi
+        # Import the certificate here, not through electron-builder's CSC_LINK: versions before 26.16 or so unlock
+        # their temporary keychain with the wrong password, which current macOS runners reject
+        KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+        KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+        CERT_FILE="$RUNNER_TEMP/signing.p12"
+        echo "$MAC_CSC_LINK" | base64 --decode > "$CERT_FILE"
+        security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+        security set-keychain-settings "$KEYCHAIN"
+        security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+        security import "$CERT_FILE" -k "$KEYCHAIN" -P "$MAC_CSC_KEY_PASSWORD" -T /usr/bin/codesign
+        rm "$CERT_FILE"
+        security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+        security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+        security find-identity -v -p codesigning | grep "Developer ID Application" || { echo "No valid Developer ID Application certificate in MAC_CSC_LINK"; exit 1; }
+
         KEY_FILE="$RUNNER_TEMP/notarize.p8"
         echo "$MAC_API_KEY" | base64 --decode > "$KEY_FILE"
-        echo "CSC_LINK=$(echo "$MAC_CSC_LINK" | tr -d '\n')" >> $GITHUB_ENV
-        echo "CSC_KEY_PASSWORD=$MAC_CSC_KEY_PASSWORD" >> $GITHUB_ENV
         echo "APPLE_API_KEY=$KEY_FILE" >> $GITHUB_ENV
         echo "APPLE_API_KEY_ID=$MAC_API_KEY_ID" >> $GITHUB_ENV
         echo "APPLE_API_ISSUER=$MAC_API_ISSUER" >> $GITHUB_ENV
