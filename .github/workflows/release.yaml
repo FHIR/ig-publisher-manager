@@ -187,9 +187,15 @@ jobs:
 
         KEY_FILE="$RUNNER_TEMP/notarize.p8"
         echo "$MAC_API_KEY" | base64 --decode > "$KEY_FILE"
+        # Check that Apple accepts the key before building: electron-builder hides notarytool's error messages
+        if ! RESULT=$(xcrun notarytool history --key "$KEY_FILE" --key-id "$MAC_API_KEY_ID" --issuer "$MAC_API_ISSUER" 2>&1); then
+          echo "Apple rejected the notarization key: $RESULT"
+          exit 1
+        fi
         echo "APPLE_API_KEY=$KEY_FILE" >> $GITHUB_ENV
         echo "APPLE_API_KEY_ID=$MAC_API_KEY_ID" >> $GITHUB_ENV
         echo "APPLE_API_ISSUER=$MAC_API_ISSUER" >> $GITHUB_ENV
+        echo "DEBUG=electron-notarize*" >> $GITHUB_ENV
 
     - name: Build for macOS
       if: matrix.os == 'macos-latest'
