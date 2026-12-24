@@ -1,6 +1,6 @@
 {
   "name": "ig-publisher-manager",
-  "version": "1.0.0",
+  "version": "1.0.3",
   "description": "Desktop application for managing FHIR Implementation Guide publishing",
   "main": "main.js",
   "scripts": {
@@ -42,6 +42,7 @@
       "output": "dist",
       "buildResources": "build"
     },
+    "afterPack": "build/adhoc-sign.js",
     "files": [
       "**/*",
       "!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}",

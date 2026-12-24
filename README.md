@@ -82,7 +82,7 @@ There are many ways to contribute:
 ### Download Release (Recommended)
 1. Visit the [Releases page](https://github.com/YOUR_USERNAME/ig-publisher-manager/releases)
 2. Download the appropriate installer for your platform:
-   - **macOS**: `.dmg` file
+   - **macOS**: `ig-publisher-manager-macos-apple-silicon.dmg` (M1 or later) or `ig-publisher-manager-macos-intel.dmg`
    - **Windows**: `.exe` installer or portable `.exe`
    - **Linux**: `.AppImage`, `.deb`, or `.rpm`
 
@@ -213,6 +213,20 @@ npm run build-all  # Build for all platforms
 ```
 
 Built applications will be in the `dist/` folder.
+
+### Signing the macOS build
+The release workflow signs and notarizes the macOS builds if these repository secrets are set. Without
+them, the builds are only ad-hoc signed, and users have to allow the application in the security settings.
+
+| Secret | Value |
+|---|---|
+| `MAC_CSC_LINK` | "Developer ID Application" certificate and private key, exported as `.p12`, base64 encoded |
+| `MAC_CSC_KEY_PASSWORD` | The password for the `.p12` |
+| `MAC_API_KEY` | App Store Connect API key (`.p8`), base64 encoded |
+| `MAC_API_KEY_ID` | The ID of that API key |
+| `MAC_API_ISSUER` | The issuer ID shown with the API keys |
+
+All of these require membership of the Apple Developer Program.
 
 ## Troubleshooting
 

@@ -42,6 +42,8 @@ jobs:
       
     - name: Generate release notes
       id: release_notes
+      env:
+        MAC_SIGNED: ${{ secrets.MAC_CSC_LINK != '' }}
       run: |
         VERSION="${{ steps.version.outputs.version }}"
         
@@ -86,7 +88,8 @@ jobs:
         ## Downloads
         Choose the appropriate file for your platform:
         - **Windows**: `.exe` installer or portable `.exe`
-        - **macOS**: `.dmg` disk image
+        - **macOS (Apple silicon, M1 or later)**: `ig-publisher-manager-macos-apple-silicon.dmg`
+        - **macOS (Intel)**: `ig-publisher-manager-macos-intel.dmg`
         - **Linux**: `.AppImage` (universal), `.deb` (Debian/Ubuntu), or `.rpm` (RedHat/Fedora)
         
         ## Requirements
@@ -94,9 +97,14 @@ jobs:
         - Permission to Install applications
         
         ## Security Note 
-        - These binaries are not signed (Yay for EV certificates that require a physical dongle)
-        - On OSX, you'll have to go to the security settings and enable the application
         EOF
+        if [ "$MAC_SIGNED" = "true" ]; then
+          echo "- The macOS binaries are signed and notarized" >> release_notes.md
+          echo "- The other binaries are not signed (Yay for EV certificates that require a physical dongle)" >> release_notes.md
+        else
+          echo "- These binaries are not signed (Yay for EV certificates that require a physical dongle)" >> release_notes.md
+          echo "- On OSX, you'll have to go to the security settings and enable the application" >> release_notes.md
+        fi
         
         echo "Generated release notes from: $(cat release_notes.md | wc -l) lines"
         
@@ -147,6 +155,29 @@ jobs:
       if: matrix.os == 'windows-latest'
       run: npm run build-win
       
+    # Without these secrets the macOS build is only ad-hoc signed. See "Signing the macOS build" in README.md
+    - name: Set up macOS signing
+      if: matrix.os == 'macos-latest'
+      shell: bash
+      env:
+        MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+        MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+        MAC_API_KEY: ${{ secrets.MAC_API_KEY }}
+        MAC_API_KEY_ID: ${{ secrets.MAC_API_KEY_ID }}
+        MAC_API_ISSUER: ${{ secrets.MAC_API_ISSUER }}
+      run: |
+        if [ -z "$MAC_CSC_LINK" ]; then
+          echo "No signing certificate configured: ad-hoc signing only"
+          exit 0
+        fi
+        KEY_FILE="$RUNNER_TEMP/notarize.p8"
+        echo "$MAC_API_KEY" | base64 --decode > "$KEY_FILE"
+        echo "CSC_LINK=$(echo "$MAC_CSC_LINK" | tr -d '\n')" >> $GITHUB_ENV
+        echo "CSC_KEY_PASSWORD=$MAC_CSC_KEY_PASSWORD" >> $GITHUB_ENV
+        echo "APPLE_API_KEY=$KEY_FILE" >> $GITHUB_ENV
+        echo "APPLE_API_KEY_ID=$MAC_API_KEY_ID" >> $GITHUB_ENV
+        echo "APPLE_API_ISSUER=$MAC_API_ISSUER" >> $GITHUB_ENV
+
     - name: Build for macOS
       if: matrix.os == 'macos-latest'
       run: npm run build-mac
@@ -223,32 +254,63 @@ jobs:
         asset_name: ig-publisher-manager-windows-portable.exe
         asset_content_type: application/octet-stream
 
-    # macOS uploads
+    # macOS uploads - one set for Apple silicon (arm64), one for Intel (x64)
     - name: Find macOS files
       if: matrix.os == 'macos-latest'
       shell: bash
       run: |
-        echo "DMG_FILE=$(find dist -name '*.dmg' -type f | head -1)" >> $GITHUB_ENV
-        echo "ZIP_FILE=$(find dist -name '*.zip' -type f | head -1)" >> $GITHUB_ENV
-        
-    - name: Upload macOS DMG
-      if: matrix.os == 'macos-latest' && env.DMG_FILE != ''
+        ARM64_DMG=$(find dist -maxdepth 1 -name '*-arm64.dmg' -type f)
+        ARM64_ZIP=$(find dist -maxdepth 1 -name '*-arm64-mac.zip' -type f)
+        X64_DMG=$(find dist -maxdepth 1 -name '*.dmg' -not -name '*-arm64*' -type f)
+        X64_ZIP=$(find dist -maxdepth 1 -name '*-mac.zip' -not -name '*-arm64*' -type f)
+        for f in "$ARM64_DMG" "$ARM64_ZIP" "$X64_DMG" "$X64_ZIP"; do
+          test -f "$f" || { echo "Missing or ambiguous macOS build output: '$f'"; ls -l dist; exit 1; }
+        done
+        echo "ARM64_DMG=$ARM64_DMG" >> $GITHUB_ENV
+        echo "ARM64_ZIP=$ARM64_ZIP" >> $GITHUB_ENV
+        echo "X64_DMG=$X64_DMG" >> $GITHUB_ENV
+        echo "X64_ZIP=$X64_ZIP" >> $GITHUB_ENV
+
+    - name: Upload macOS Apple silicon DMG
+      if: matrix.os == 'macos-latest'
       uses: actions/upload-release-asset@v1
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
         upload_url: ${{ needs.create-release.outputs.upload-url }}
-        asset_path: ${{ env.DMG_FILE }}
-        asset_name: ig-publisher-manager-macos.dmg
+        asset_path: ${{ env.ARM64_DMG }}
+        asset_name: ig-publisher-manager-macos-apple-silicon.dmg
         asset_content_type: application/octet-stream
 
-    - name: Upload macOS ZIP
-      if: matrix.os == 'macos-latest' && env.ZIP_FILE != ''
+    - name: Upload macOS Apple silicon ZIP
+      if: matrix.os == 'macos-latest'
       uses: actions/upload-release-asset@v1
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
         upload_url: ${{ needs.create-release.outputs.upload-url }}
-        asset_path: ${{ env.ZIP_FILE }}
-        asset_name: ig-publisher-manager-macos.zip
+        asset_path: ${{ env.ARM64_ZIP }}
+        asset_name: ig-publisher-manager-macos-apple-silicon.zip
+        asset_content_type: application/zip
+
+    - name: Upload macOS Intel DMG
+      if: matrix.os == 'macos-latest'
+      uses: actions/upload-release-asset@v1
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        upload_url: ${{ needs.create-release.outputs.upload-url }}
+        asset_path: ${{ env.X64_DMG }}
+        asset_name: ig-publisher-manager-macos-intel.dmg
+        asset_content_type: application/octet-stream
+
+    - name: Upload macOS Intel ZIP
+      if: matrix.os == 'macos-latest'
+      uses: actions/upload-release-asset@v1
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        upload_url: ${{ needs.create-release.outputs.upload-url }}
+        asset_path: ${{ env.X64_ZIP }}
+        asset_name: ig-publisher-manager-macos-intel.zip
         asset_content_type: application/zip
