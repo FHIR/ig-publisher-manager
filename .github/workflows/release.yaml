@@ -42,8 +42,6 @@ jobs:
       
     - name: Generate release notes
       id: release_notes
-      env:
-        MAC_SIGNED: ${{ secrets.MAC_CSC_LINK != '' }}
       run: |
         VERSION="${{ steps.version.outputs.version }}"
         
@@ -95,16 +93,7 @@ jobs:
         ## Requirements
         - [IG Publisher Requirements](https://confluence.hl7.org/spaces/FHIR/pages/35718627/IG+Publisher+Documentation): Java 11 + Ruby + Jekyll
         - Permission to Install applications
-        
-        ## Security Note 
         EOF
-        if [ "$MAC_SIGNED" = "true" ]; then
-          echo "- The macOS binaries are signed and notarized" >> release_notes.md
-          echo "- The other binaries are not signed (Yay for EV certificates that require a physical dongle)" >> release_notes.md
-        else
-          echo "- These binaries are not signed (Yay for EV certificates that require a physical dongle)" >> release_notes.md
-          echo "- On OSX, you'll have to go to the security settings and enable the application" >> release_notes.md
-        fi
         
         echo "Generated release notes from: $(cat release_notes.md | wc -l) lines"
         
